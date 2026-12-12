@@ -1,0 +1,51 @@
+# Node
+node_modules/
+dist/
+.vite/
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+# Secrets
+.env
+.env.*
+!.env.example
+# Large data (bundles go to the storage bucket, not Git)
+/data/
+*.tif
+*.tiff
+*.img
+*.ply
+*.spz
+*.ckpt
+*.pt
+*.onnx
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Trained model weights are kept, via Git LFS (see models/README.md)
+!models/**/*.pt
+!models/**/*.onnx
+backend/beacon.db
+backend/**/__pycache__/
+backend/.pytest_cache/
+
+# Extra safety: keys, local databases, logs, coverage
+*.pem
+*.key
+*.p12
+*.sqlite
+*.sqlite3
+*.db
+*.log
+coverage/
+.coverage
+htmlcov/
+Thumbs.db
+desktop.ini
