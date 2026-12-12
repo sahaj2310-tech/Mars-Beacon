@@ -37,6 +37,7 @@ BUNDLE_DIR = Path(os.environ.get("BUNDLE_DIR", Path(__file__).resolve().parents[
 PUBLIC_SITES = [s.strip() for s in os.environ.get("SITES", "gale-boxwork,jezero").split(",") if s.strip()]
 MAX_PLAN_BYTES = int(os.environ.get("MAX_PLAN_BYTES", str(64 * 1024)))
 PLAN_RATE = int(os.environ.get("PLAN_RATE_PER_HOUR", "30"))
+TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "0"))
 STARTED = time.time()
 
 app = FastAPI(title="Mars BEACON API", version=VERSION, description=__doc__)
@@ -206,11 +207,41 @@ def trek_layers(site: str | None = None) -> list[dict]:
 # Saved missions ------------------------------------------------------------------------------------
 
 _hits: dict[str, deque] = defaultdict(deque)
+_RATE_WINDOW = 3600.0
+_MAX_TRACKED = 10_000
+
+
+def _strip_port(addr: str) -> str:
+    """'1.2.3.4:5678' -> '1.2.3.4', '[::1]:5678' -> '::1'; bare addresses pass through."""
+    addr = addr.strip()
+    if addr.startswith("["):
+        return addr[1:addr.find("]")] if "]" in addr else addr
+    if addr.count(":") == 1:  # IPv4 with port (bare IPv6 has several colons)
+        return addr.split(":")[0]
+    return addr
+
+
+def _client_ip(request: Request) -> str:
+    """The address to rate-limit by.
+
+    By default the TCP peer. Behind N reverse proxies (TRUSTED_PROXY_HOPS=N, e.g. 1 on Azure App Service), use
+    the N-th X-Forwarded-For entry from the right: that one was appended by our own proxy, while anything to its
+    left came from the client and can be forged.
+    """
+    if TRUSTED_PROXY_HOPS > 0:
+        hops = [h for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+        if len(hops) >= TRUSTED_PROXY_HOPS:
+            return _strip_port(hops[-TRUSTED_PROXY_HOPS])
+    return request.client.host if request.client else "?"
 
 
 def _rate_ok(ip: str) -> bool:
-    q, now = _hits[ip], time.time()
-    while q and now - q[0] > 3600:
+    now = time.time()
+    if len(_hits) > _MAX_TRACKED:  # drop addresses with no saves in the window
+        for k in [k for k, q in _hits.items() if not q or now - q[-1] > _RATE_WINDOW]:
+            del _hits[k]
+    q = _hits[ip]
+    while q and now - q[0] > _RATE_WINDOW:
         q.popleft()
     if len(q) >= PLAN_RATE:
         return False
@@ -223,8 +254,7 @@ async def save_plan(request: Request) -> dict:
     raw = await request.body()
     if len(raw) > MAX_PLAN_BYTES:
         raise HTTPException(413, f"plan larger than {MAX_PLAN_BYTES // 1024} KB")
-    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()
-    if not _rate_ok(ip):
+    if not _rate_ok(_client_ip(request)):
         raise HTTPException(429, "too many saves from this address; try again later")
     try:
         body: Any = json.loads(raw)

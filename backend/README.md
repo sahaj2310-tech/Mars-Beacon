@@ -40,6 +40,8 @@ The tables are created on first start (`CREATE TABLE IF NOT EXISTS`).
 | `ALLOWED_ORIGINS` | recommended | Comma-separated site origins, e.g. `https://mars-beacon.example.app`; default `*` |
 | `BUNDLE_DIR` | no | Defaults to `../fixtures/bundle` (the Docker image sets `/srv/bundle`) |
 | `SITES` | no | Default `gale-boxwork,jezero` |
+| `TRUSTED_PROXY_HOPS` | behind a proxy | Reverse proxies in front of the API (Azure App Service: `1`, set in the Docker image). The save rate limit trusts only the `X-Forwarded-For` entries those proxies append. Default `0`: use the TCP peer address |
+| `PLAN_RATE_PER_HOUR` | no | Saved missions per client address per hour; default `30` |
 
 ## Deploy on Azure App Service (or any container host)
 
@@ -48,7 +50,7 @@ Point your App Service (or container host) at your PostgreSQL instance and deplo
 1. **Container** (simplest): from the repository root, `docker build -f backend/Dockerfile -t mars-beacon-api .`, push it to
    Azure Container Registry or Docker Hub, and point the App Service at the image. Set `WEBSITES_PORT=8000`.
 2. **Or code deploy**: deploy the whole repository and set the startup command to
-   `cd backend && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers`.
+   `cd backend && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers` and set `TRUSTED_PROXY_HOPS=1`.
 3. In Configuration → Application settings set `DATABASE_URL`, `NASA_API_KEY`, `ALLOWED_ORIGINS`.
 4. Turn on **Always On** (otherwise the first request after idle takes many seconds).
 5. Check: `GET /health` shows `"db":"postgresql","dbOk":true,"donkiKey":true`, and

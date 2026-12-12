@@ -8,6 +8,7 @@ COPY backend/app ./app
 COPY fixtures/bundle/gale-boxwork/manifest.json ./bundle/gale-boxwork/manifest.json
 COPY fixtures/bundle/gale-boxwork/rover ./bundle/gale-boxwork/rover
 COPY fixtures/bundle/jezero/manifest.json ./bundle/jezero/manifest.json
-ENV BUNDLE_DIR=/srv/bundle PORT=8000
+# One reverse proxy in front (Azure App Service, most container hosts); set 0 if the container is exposed directly.
+ENV BUNDLE_DIR=/srv/bundle PORT=8000 TRUSTED_PROXY_HOPS=1
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --no-proxy-headers"]

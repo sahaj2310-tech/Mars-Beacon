@@ -149,3 +149,33 @@ def test_donki_failure_is_remembered_briefly(client):
         return [{"gstID": "x"}]
     feeds._recent_fail.clear()
     assert feeds.donki(d, "GST", date(2026, 3, 1), date(2026, 3, 7), fetch=ok)["badge"] == "LIVE"
+
+
+def test_rate_limit_ignores_forged_forwarded_for(client, monkeypatch):
+    monkeypatch.setattr(main, "PLAN_RATE", 2)
+    monkeypatch.setattr(main, "TRUSTED_PROXY_HOPS", 0)
+    body = {"siteHash": "h", "siteId": "gale-boxwork"}
+    codes = [client.post("/plans", json=body, headers={"X-Forwarded-For": f"10.0.0.{i}"}).status_code for i in range(3)]
+    assert codes == [201, 201, 429]
+    assert len(main._hits) == 1
+
+
+def test_rate_limit_behind_proxy_uses_proxy_appended_hop(client, monkeypatch):
+    monkeypatch.setattr(main, "PLAN_RATE", 2)
+    monkeypatch.setattr(main, "TRUSTED_PROXY_HOPS", 1)
+    body = {"siteHash": "h", "siteId": "gale-boxwork"}
+    # The client forges the left entries; the proxy appends the real address (Azure adds a port).
+    codes = [client.post("/plans", json=body, headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7:{50000 + i}"}).status_code
+             for i in range(3)]
+    assert codes == [201, 201, 429]
+    assert list(main._hits) == ["203.0.113.7"]
+
+
+def test_rate_limit_forgets_idle_addresses(monkeypatch):
+    main._hits.clear()
+    monkeypatch.setattr(main, "_MAX_TRACKED", 2)
+    for ip in ("a", "b", "c"):
+        main._hits[ip].append(0.0)  # saved long ago
+    assert main._rate_ok("d")
+    assert list(main._hits) == ["d"]
+    main._hits.clear()
